@@ -1,0 +1,65 @@
+version: "3.9"
+
+services:
+
+  # ── SQL Server ──────────────────────────────────────────────────────────────
+  sqlserver:
+    image: mcr.microsoft.com/mssql/server:2019-latest
+    container_name: servicedesk_sqlserver
+    restart: unless-stopped
+    environment:
+      ACCEPT_EULA: "Y"
+      SA_PASSWORD: "ServiceDesk@Local123"   # min 8 chars, 1 upper, 1 number, 1 symbol
+      MSSQL_PID: "Developer"
+    ports:
+      - "1433:1433"
+    volumes:
+      - sqlserver_data:/var/opt/mssql
+    healthcheck:
+      test: ["CMD-SHELL", "/opt/mssql-tools/bin/sqlcmd -S localhost -U sa -P ServiceDesk@Local123 -Q 'SELECT 1'"]
+      interval: 15s
+      timeout: 10s
+      retries: 10
+      start_period: 30s
+
+  # ── Node.js API ─────────────────────────────────────────────────────────────
+  api:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: servicedesk_api
+    restart: unless-stopped
+    depends_on:
+      sqlserver:
+        condition: service_healthy
+    ports:
+      - "3000:3000"
+    environment:
+      # ── DB (points to the sqlserver container above)
+      DB_HOST: sqlserver
+      DB_PORT: 1433
+      DB_NAME: Psubscriber
+      DB_USER: sa
+      DB_PASSWORD: ServiceDesk@Local123
+
+      # ── JWT
+      ACCESS_TOKEN_SECRET: local_dev_access_secret_change_in_prod
+      ACCESS_TOKEN_EXPIRY: 12h
+      REF_TOKEN_SECRET: local_dev_refresh_secret_change_in_prod
+      REF_TOKEN_EXPIRY: 12h
+
+      # ── AES-256
+      DIGEST: sha1
+      ALGORITHM: aes-256-cbc
+      INPUTENCODING: utf16le
+      OUTPUTENCODING: base64
+      SECRET: "#PCVISOR@DEVELOPER#"
+      SECRETLIC: "#PCVisor@HitachiEncryptor#"
+
+      NODE_ENV: development
+    volumes:
+      - .:/app
+      - /app/node_modules      # keep container node_modules isolated
+
+volumes:
+  sqlserver_data:
